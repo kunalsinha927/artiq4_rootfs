@@ -1,0 +1,149 @@
+
+variables:
+  SUPPORT_REGISTRY_BASE: "registry.gitlab.com"
+  SUPPORT_REGISTRY: "registry.gitlab.com/coldquanta/external/artiq-support"
+  SUPPORT_USER: "gitlab+deploy-token-84196" 
+  SUPPORT_PASS: "x145U3ndqCyG-shqBkpF" 
+
+before_script:
+  - export PATH="/opt/Xilinx/Vivado/2018.3/bin/:${PATH}"
+
+stages:
+  - build-dev-gateware
+  - package-dev-gateware
+
+  - build-software
+  - build-release
+  - package-release
+
+
+## DEV-only stages
+
+build-dev-gateware:
+  stage: build-dev-gateware
+  image: ${SUPPORT_REGISTRY}/artiq-dev-base
+  only:
+    - /^gw-.*$/ # only branches starting with gw- will be built
+  script:
+    - export VARIANT=`echo $CI_BUILD_REF_NAME | tr '-' '\n' |head -n 2 | tail -n 1`
+    - bash ci/build_gateware.sh $VARIANT
+
+  artifacts:
+    paths:
+      - gateware.tar.gz
+  tags: 
+    - artiq-gateware
+
+package-dev-gateware:
+  stage: package-dev-gateware
+  image: docker:stable
+  only:
+    - /^gw-.*$/ # only branches starting with gw- will be built  
+  script:
+    - sh ci/package_gateware.sh
+  tags:
+    - artiq-docker
+
+
+# MASTER-only stages
+
+build-software-package:
+  stage: build-software
+  only:
+    - master
+    - merge_requests
+  image: docker:stable
+  script:
+    - docker login -u ${SUPPORT_USER} -p ${SUPPORT_PASS} ${SUPPORT_REGISTRY_BASE}
+    - sh ci/package_wheels.sh 
+  artifacts:
+    paths:
+      - wheels/
+  tags:
+    - artiq-docker
+
+
+.build-release-template:
+  stage: build-release
+  image: ${SUPPORT_REGISTRY}/artiq-dev-base
+  only:
+    - master
+    - merge_requests
+  artifacts:
+    paths:
+      - gateware.tar.gz
+  tags:
+    - artiq-gateware
+
+
+.package-release-template:
+  stage: package-release
+  image: docker:stable
+  only:
+    - master 
+    - merge_requests
+  script:
+    - sh ci/package_gateware.sh
+  tags:
+    - artiq-docker
+
+cqtest:build-release:
+  extends: .build-release-template
+  script:
+    - bash ci/build_gateware.sh cqtest
+
+cqaquaprimary:build-release:
+  extends: .build-release-template
+  script:
+    - bash ci/build_gateware.sh cqaquaprimary
+
+cqaquasecondary:build-release:
+  extends: .build-release-template
+  script:
+    - bash ci/build_gateware.sh cqaquasecondary
+
+hilbertprimary:build-release:
+  extends: .build-release-template
+  script:
+    - bash ci/build_gateware.sh hilbertprimary
+
+hilbertprimaryextension:build-release:
+  extends: .build-release-template
+  script:
+    - bash ci/build_gateware.sh hilbertprimaryextension
+
+hilbertsecondary:build-release:
+  extends: .build-release-template
+  script:
+    - bash ci/build_gateware.sh hilbertsecondary
+
+
+cqtest:package-release:
+  extends: .package-release-template
+  dependencies: 
+    - cqtest:build-release
+
+cqaquaprimary:package-release:
+  extends: .package-release-template
+  dependencies: 
+    - cqaquaprimary:build-release
+
+cqaquasecondary:package-release:
+  extends: .package-release-template
+  dependencies: 
+    - cqaquasecondary:build-release
+
+hilbertprimary:package-release:
+  extends: .package-release-template
+  dependencies:
+    - hilbertprimary:build-release
+
+hilbertprimaryextension:package-release:
+  extends: .package-release-template
+  dependencies:
+    - hilbertprimaryextension:build-release
+
+hilbertsecondary:package-release:
+  extends: .package-release-template
+  dependencies:
+    - hilbertsecondary:build-release
